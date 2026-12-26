@@ -50,6 +50,10 @@ Ymir runs on Windows 10 or later, macOS 12 (Monterey) or later, most modern and 
 
 ## Usage
 
+For windowless emulation, scripted controller input, and PNG captures, see the [headless frontend](apps/ymir-headless/README.md).
+
+### Desktop frontend
+
 Grab the latest release [here](https://github.com/ymir-emu/Ymir/releases/latest).
 Check the [Releases](https://github.com/ymir-emu/Ymir/releases) page for previous versions.
 

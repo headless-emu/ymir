@@ -357,7 +357,12 @@ else ()
 endif ()
 
 ## Add OS-specific source files for graphics
-if (WIN32)
+set(Ymir_HAS_DIRECT3D OFF)
+set(Ymir_HAS_METAL OFF)
+if (Ymir_HEADLESS_ONLY)
+    target_sources(ymir-core PRIVATE src/ymir/gpu/shaders/gpu_shaders_other.cpp)
+elseif (WIN32)
+    set(Ymir_HAS_DIRECT3D ON)
     target_sources(ymir-core
         PUBLIC
             include/ymir/gpu/d3d12/d3d12_commands.hpp
@@ -387,6 +392,7 @@ if (WIN32)
             src/ymir/hw/vdp/renderer/d3d12/d3d12_upload_buffer.hpp
     )
 elseif (APPLE)
+    set(Ymir_HAS_METAL ON)
     target_sources(ymir-core PRIVATE
         src/ymir/gpu/shaders/gpu_shaders_macos.cpp
     )
@@ -471,6 +477,9 @@ endforeach ()
 
 set(COMPILED_SHADERS "")
 set(COMPILED_SHADERS_SOURCE_PATHS "")
+if (Ymir_HEADLESS_ONLY)
+    set(COMPUTE_SHADER_SOURCES "")
+endif ()
 foreach (SHADER_SRC ${COMPUTE_SHADER_SOURCES})
     # Split shader parameters
     string(REPLACE "|" ";" _sublist "${SHADER_SRC}")
@@ -502,7 +511,7 @@ foreach (SHADER_SRC ${COMPUTE_SHADER_SOURCES})
 endforeach ()
 
 # Configure properties for shader source files in Visual Studio solutions
-if (WIN32)
+if (Ymir_HAS_DIRECT3D)
     set_source_files_properties(
         ${COMPILED_SHADERS_SOURCE_PATHS}
         PROPERTIES
@@ -536,17 +545,10 @@ target_link_libraries(ymir-core PUBLIC
     dr_libs::dr_libs
 )
 if (WIN32)
-    target_link_libraries(ymir-core PUBLIC
-        synchronization  # for WaitOnAddress and WakeByAddressAll
-
-        # Direct3D 11 and 12
-        d3d12
-        dxgi
-        dxguid
-        dxcompiler
-
-        WIL::WIL
-    )
+    target_link_libraries(ymir-core PUBLIC synchronization)  # WaitOnAddress and WakeByAddressAll
+    if (Ymir_HAS_DIRECT3D)
+        target_link_libraries(ymir-core PUBLIC d3d12 dxgi dxguid dxcompiler WIL::WIL)
+    endif ()
 elseif (APPLE)
     find_package(Iconv REQUIRED)
     target_link_libraries(ymir-core PUBLIC
@@ -647,9 +649,9 @@ endif ()
 target_compile_definitions(ymir-core PUBLIC "Ymir_ENABLE_DEVLOG=$<BOOL:${Ymir_ENABLE_DEVLOG}>")
 target_compile_definitions(ymir-core PUBLIC "Ymir_DEV_ASSERTIONS=$<BOOL:${Ymir_ENABLE_DEV_ASSERTIONS}>")
 target_compile_definitions(ymir-core PUBLIC "Ymir_EXTRA_INLINING=$<BOOL:${Ymir_EXTRA_INLINING}>")
-target_compile_definitions(ymir-core PUBLIC "YMIR_PLATFORM_HAS_DIRECT3D=$<BOOL:${WIN32}>")
+target_compile_definitions(ymir-core PUBLIC "YMIR_PLATFORM_HAS_DIRECT3D=$<BOOL:${Ymir_HAS_DIRECT3D}>")
 target_compile_definitions(ymir-core PUBLIC "YMIR_PLATFORM_HAS_VULKAN=$<BOOL:${Vulkan_FOUND}>")
-target_compile_definitions(ymir-core PUBLIC "YMIR_PLATFORM_HAS_METAL=$<BOOL:${APPLE}>")
+target_compile_definitions(ymir-core PUBLIC "YMIR_PLATFORM_HAS_METAL=$<BOOL:${Ymir_HAS_METAL}>")
 target_compile_definitions(ymir-core PUBLIC "TOML_EXCEPTIONS=0")
 
 ## Define feature flags macros

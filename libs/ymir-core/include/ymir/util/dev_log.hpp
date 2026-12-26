@@ -60,6 +60,7 @@ if constexpr (devlog::trace_enabled<grp::base>) {
 #include <fmt/format.h>
 
 #include <concepts>
+#include <cstdio>
 #include <iterator>
 #include <string>
 
@@ -67,6 +68,9 @@ namespace devlog {
 
 /// @brief Globally enable or disable dev logging.
 inline constexpr bool globalEnable = Ymir_ENABLE_DEVLOG;
+
+/// Set before starting emulation if the frontend reserves stdout for its own protocol.
+inline std::FILE *output = stdout;
 
 // -----------------------------------------------------------------------------
 // Log levels
@@ -182,7 +186,7 @@ namespace detail {
             auto out = std::back_inserter(buf);
             fmt::format_to(out, "{:5s} | {:16s} | ", level::name<level>, TGroup::name);
             fmt::format_to(out, fmt, static_cast<TArgs &&>(args)...);
-            fmt::println("{}", fmt::to_string(buf));
+            fmt::println(output, "{}", fmt::to_string(buf));
         }
     }
 
@@ -201,7 +205,7 @@ namespace detail {
             auto out = std::back_inserter(buf);
             fmt::format_to(out, "{:5s} | {:16s} | ", level::name<level>, TGroup::Name(nameArgs));
             fmt::format_to(out, fmt, static_cast<TArgs &&>(args)...);
-            fmt::println("{}", fmt::to_string(buf));
+            fmt::println(output, "{}", fmt::to_string(buf));
         }
     }
 

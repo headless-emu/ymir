@@ -61,7 +61,7 @@ message(STATUS "==> dr_libs")
 add_subdirectory(dr_libs)
 
 # wil - https://github.com/microsoft/wil
-if (WIN32)
+if (WIN32 AND NOT Ymir_HEADLESS_ONLY)
     message(STATUS "==> wil")
     set(WIL_BUILD_PACKAGING OFF)
     set(WIL_BUILD_TESTS OFF)
@@ -79,7 +79,7 @@ endif ()
 ####################################################################################################
 # Other dependencies
 
-if (NOT Ymir_LIBRARY_ONLY)
+if (Ymir_BUILD_DESKTOP)
     # SDL3 - https://github.com/libsdl-org/SDL
     # - Unable to configure libdecor support for Wayland
     # - Must be added BEFORE dear ImGui
@@ -108,7 +108,7 @@ if (MSVC)
     set_target_properties(chdr-lzma PROPERTIES FOLDER Vendored)
     set_target_properties(chdr-static PROPERTIES FOLDER Vendored)
     set_target_properties(xxHash PROPERTIES FOLDER Vendored)
-    if (NOT Ymir_LIBRARY_ONLY)
+    if (Ymir_BUILD_DESKTOP)
         set_target_properties(imgui PROPERTIES FOLDER Vendored)
         set_target_properties(lz4 PROPERTIES FOLDER Vendored)
         set_target_properties(discord-rpc PROPERTIES FOLDER Vendored)

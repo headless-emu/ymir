@@ -10,16 +10,20 @@ if (APPLE)
     enable_language(OBJC OBJCXX)
 endif ()
 
+option(Ymir_HEADLESS_ONLY "Build only the headless frontend and software core" OFF)
+
 # Check for Vulkan support before including CompileShaders as it depends on knowing if Vulkan
 # is available to determine whether to make SPIR-V compilation required or optional.
 # Vulkan support is excluded from macOS as the system doesn't support it natively.
 # Metal is the preferred backend on that platform.
-if (NOT APPLE)
+if (NOT APPLE AND NOT Ymir_HEADLESS_ONLY)
     find_package(Vulkan COMPONENTS SPIRV-Tools)
 endif ()
 
 include(cmake/CMakeRC.cmake)
-include(cmake/CompileShaders.cmake)
+if (NOT Ymir_HEADLESS_ONLY)
+    include(cmake/CompileShaders.cmake)
+endif ()
 include(cmake/CopyRuntimeDLLs.cmake)
 include(cmake/TargetConditionalSources.cmake)
 include(CMakeDependentOption)
@@ -38,6 +42,11 @@ option(Ymir_ENABLE_DEV_ASSERTIONS "Enable development-time assertions" OFF)
 option(Ymir_ENABLE_IMGUI_DEMO "Enable ImGui demo window" ON)
 option(Ymir_ENABLE_UPDATE_CHECKS "Enable update checks" ON)
 cmake_dependent_option(Ymir_LIBRARY_ONLY "Compile ymir-core only" OFF is_top_level ON)
+
+set(Ymir_BUILD_DESKTOP OFF)
+if (NOT Ymir_LIBRARY_ONLY AND NOT Ymir_HEADLESS_ONLY)
+    set(Ymir_BUILD_DESKTOP ON)
+endif ()
 
 ## Version and build info
 if (DEFINED Ymir_VERSION_PRERELEASE AND NOT Ymir_VERSION_PRERELEASE STREQUAL "")
@@ -162,12 +171,18 @@ ymir_configure_pgo()
 add_subdirectory(libs)
 
 if (NOT Ymir_LIBRARY_ONLY)
+    if (Ymir_ENABLE_TESTS)
+        enable_testing()
+    endif ()
+    add_subdirectory(apps/ymir-headless)
+endif ()
+
+if (Ymir_BUILD_DESKTOP)
     ## Include apps
     add_subdirectory(apps)
 
     ## Include the unit tests if the user wanted them (included by default when top-level)
     if (Ymir_ENABLE_TESTS)
-        enable_testing()
         add_subdirectory(tests)
     endif ()
 
