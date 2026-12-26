@@ -1,6 +1,8 @@
 # Ymir headless
 
-`ymir-headless` runs a Sega Saturn without a window, audio device, or desktop session. It uses the core's software renderer by default. Each process starts with fresh in-memory backup RAM and skips the clock setup prompt. Saves disappear on exit. The runner leaves the SDL profile untouched.
+`ymir-headless` runs a Sega Saturn without a window, audio device, or desktop session. It uses the core's software renderer by default. Each process starts with fresh in-memory backup RAM and skips the clock setup prompt. Use a [checkpoint](debugging.md) to retain progress across runs. The runner leaves the SDL profile untouched.
+
+See [Checkpoints and SH-2 debugging](debugging.md) for batch resume, instruction stepping, disassembly, memory, breakpoints and watchpoints.
 
 ## Run a fixed number of frames
 
@@ -35,6 +37,9 @@ quit
 | --- | --- |
 | `step N [BUTTON ...]` | Advance a positive number of frames holding exactly these player 1 buttons. Omit buttons to release all. |
 | `screenshot PATH.png` | Write the latest rendered frame. Use a UTF-8 path without quotes, including any spaces. Step at least once first. |
+| `save PATH.ymh` | Create a new checkpoint, including the current image and backup RAM. |
+| `load PATH.ymh` | Restore a checkpoint without advancing. |
+| `debug [master|slave] COMMAND` | Inspect or step a CPU. Returns a JSON object after the frame count. |
 | `quit` | Print `bye N` and exit. Closing stdin also ends the session. |
 
 Button names are case-sensitive. Use `Up Down Left Right Start A B C X Y Z L R`. For example, `step 6 Right A` holds Right and A together for six frames.
@@ -51,6 +56,8 @@ cmake -S . -B build-headless -G Ninja -DCMAKE_BUILD_TYPE=Release -DYmir_HEADLESS
 cmake --build build-headless --target ymir-headless
 ctest --test-dir build-headless -R ymir-headless --output-on-failure
 ```
+
+The headless build uses an installed cereal CMake package when available. Otherwise CMake downloads the pinned cereal 1.3.2 headers on first configure. For offline builds, point `FETCHCONTENT_SOURCE_DIR_CEREAL` at an extracted cereal source directory.
 
 The executable is in `build-headless/apps/ymir-headless/`. The headless-only build skips SDL, vcpkg, and GPU shader compilers. Standard desktop builds also include the `ymir-headless` target. Library-only builds omit all frontends.
 

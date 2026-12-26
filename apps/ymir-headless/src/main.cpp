@@ -1,5 +1,6 @@
+#include "session.hpp"
+
 #include <ymir/util/dev_log.hpp>
-#include <ymir/ymir.hpp>
 
 #include <stb_image_write.h>
 
@@ -26,11 +27,17 @@ constexpr std::string_view kHelp = R"(Usage: ymir-headless --bios IPL.bin [DISC]
   -d, --disc FILE   Disc image (optional, also accepted as a positional path)
   --frames N        Run N frames at full speed and exit
   --screenshot PNG  Save the last frame in batch mode
-  --stdio           Wait for commands on stdin, starting at frame 0
+  --load-state FILE Restore a .ymh checkpoint before running
+  --save-state FILE Save a new .ymh checkpoint after --frames
+  --stdio           Wait for commands on stdin
   --no-video        Use the null renderer, disabling screenshots
   -h, --help        Display this help
 
-Commands: step N [BUTTON ...], screenshot PATH.png, quit
+Commands: step N [BUTTON ...], screenshot PATH.png, save PATH.ymh, load PATH.ymh, quit
+Debug: debug [master|slave] regs | disasm [PC|ADDR] [COUNT] | read ADDR SIZE
+       debug [master|slave] istep [COUNT] | trace [COUNT] | until ADDR [FRAMES] | watch ADDR read|write|both [FRAMES]
+       debug [master|slave] write ADDR HEXBYTES (work RAM only)
+Addresses are hexadecimal. Counts and sizes are decimal.
 Buttons: Up Down Left Right Start A B C X Y Z L R (player 1)
 )";
 
@@ -38,6 +45,8 @@ struct Options {
     fs::path bios;
     fs::path disc;
     fs::path screenshot;
+    fs::path loadState;
+    fs::path saveState;
     uint64 frames = 0;
     bool interactive = false;
     bool video = true;
@@ -67,6 +76,10 @@ Options ParseOptions(const std::vector<fs::path> &args) {
             opts.bios = value();
         } else if (arg == "--frames") {
             opts.frames = FrameCount(value().string());
+        } else if (arg == "--load-state") {
+            opts.loadState = value();
+        } else if (arg == "--save-state") {
+            opts.saveState = value();
         } else if (arg == "--stdio") {
             opts.interactive = true;
         } else if (arg == "--no-video") {
@@ -87,6 +100,9 @@ Options ParseOptions(const std::vector<fs::path> &args) {
     }
     if (!opts.screenshot.empty() && (opts.interactive || !opts.video)) {
         throw std::invalid_argument("--screenshot requires --frames and video");
+    }
+    if (!opts.saveState.empty() && opts.interactive) {
+        throw std::invalid_argument("--save-state requires --frames");
     }
     return opts;
 }
@@ -126,12 +142,10 @@ void Boot(ymir::Saturn &saturn, const Options &opts) {
     saturn.Reset(true);
 }
 
-struct Screen {
-    std::vector<uint32> pixels;
-    uint32 width = 0;
-    uint32 height = 0;
+struct Screen : headless::Session {
 
-    void Setup(ymir::Saturn &saturn, bool video) {
+    void Setup(ymir::Saturn &saturn, bool render) {
+        video = render;
         if (!video) {
             if (auto result = saturn.VDP.UseNullRenderer(); !result) {
                 throw std::runtime_error(result.Error().message);
@@ -193,7 +207,7 @@ Button ReadButtons(std::istream &input) {
 
 void Run(const Options &opts) {
     Screen screen;
-    Button buttons = Button::Default;
+    auto &buttons = screen.buttons;
     auto saturn = std::make_unique<ymir::Saturn>();
     screen.Setup(*saturn, opts.video);
     auto &port = saturn->SMPC.GetPeripheralPort1();
@@ -205,15 +219,24 @@ void Run(const Options &opts) {
     }
     Boot(*saturn, opts);
 
-    uint64 frame = 0;
+    auto &frame = screen.frame;
+    // A debugger stop can return from RunFrame before VBlank. Instruction steps can also cross it.
+    saturn->VDP.GetRenderer().Callbacks.VDP2DrawFinished = {&frame, [](void *ctx) { ++*static_cast<uint64 *>(ctx); }};
+
     auto step = [&](uint64 count) {
         for (uint64 i = 0; i < count; ++i) {
             saturn->RunFrame();
-            ++frame;
         }
     };
+    if (!opts.loadState.empty()) {
+        headless::LoadCheckpoint(*saturn, screen, opts.loadState);
+    }
     if (!opts.interactive) {
+        buttons = Button::Default;
         step(opts.frames);
+        if (!opts.saveState.empty()) {
+            headless::SaveCheckpoint(*saturn, screen, opts.saveState);
+        }
         if (!opts.screenshot.empty()) {
             screen.Save(opts.screenshot);
         }
@@ -221,11 +244,12 @@ void Run(const Options &opts) {
         return;
     }
 
-    std::cout << "ready 0" << std::endl;
+    std::cout << "ready " << frame << std::endl;
     for (std::string line; std::getline(std::cin, line);) {
         std::istringstream input(line);
         std::string command;
         input >> command;
+        std::string result;
         try {
             if (command == "step") {
                 std::string number;
@@ -233,19 +257,31 @@ void Run(const Options &opts) {
                 const auto count = FrameCount(number);
                 buttons = ReadButtons(input);
                 step(count);
-            } else if (command == "screenshot") {
+            } else if (command == "screenshot" || command == "save" || command == "load") {
                 std::string path;
                 std::getline(input >> std::ws, path);
-                screen.Save(fs::path(std::u8string(path.begin(), path.end())));
+                const fs::path file(std::u8string(path.begin(), path.end()));
+                if (command == "save") {
+                    headless::SaveCheckpoint(*saturn, screen, file);
+                } else if (command == "load") {
+                    headless::LoadCheckpoint(*saturn, screen, file);
+                } else {
+                    screen.Save(file);
+                }
+            } else if (command == "debug") {
+                result = " " + headless::Debug(*saturn, input);
             } else if (command == "quit") {
                 std::cout << "bye " << frame << std::endl;
                 return;
             } else {
-                throw std::invalid_argument("expected step, screenshot or quit");
+                throw std::invalid_argument("expected step, screenshot, save, load, debug or quit");
             }
-            std::cout << "ok " << frame << std::endl;
+            std::cout << "ok " << frame << result << std::endl;
         } catch (const std::exception &e) {
-            std::cout << "error " << e.what() << std::endl;
+            std::string message = e.what();
+            std::replace_if(
+                message.begin(), message.end(), [](char c) { return c == '\n' || c == '\r'; }, ' ');
+            std::cout << "error " << message << std::endl;
         }
     }
 }
